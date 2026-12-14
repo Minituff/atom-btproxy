@@ -1,0 +1,138 @@
+# M5Stack Atom Lite as an ESPHome Bluetooth proxy, with a status LED and
+# self-updates from this repo's GitHub Pages.
+# Based on esphome/bluetooth-proxies esp32-generic (their Atom Lite config is the same).
+
+substitutions:
+  # Set by the build workflow to "<esphome version>-<config hash>".
+  project_version: dev
+
+esphome:
+  name: esp32-bluetooth-proxy
+  friendly_name: Bluetooth Proxy
+  min_version: 2026.11.0
+  name_add_mac_suffix: true
+  project:
+    name: minituff.atom-btproxy
+    version: ${project_version}
+  on_boot:
+    priority: 600
+    then:
+      - script.execute: show_status
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+
+wifi:
+  ap:
+  on_connect:
+    - script.execute: show_status
+  on_disconnect:
+    - script.execute: show_status
+
+captive_portal:
+
+api:
+  on_client_connected:
+    - script.execute: show_status
+  on_client_disconnected:
+    - script.execute: show_status
+  # Home Assistant calls these after a weigh-in so the LED shows the result.
+  actions:
+    - action: weighin_received
+      then:
+        - script.execute: {id: blink, r: 0.0, g: 0.6, b: 1.0, times: 1}
+    - action: weighin_saved
+      then:
+        - script.execute: {id: blink, r: 0.0, g: 1.0, b: 0.0, times: 3}
+    - action: weighin_failed
+      then:
+        - script.execute: {id: blink, r: 1.0, g: 0.0, b: 0.0, times: 6}
+
+logger:
+
+safe_mode:
+
+# Updates are pulled over HTTPS from this repo's Pages site. There is
+# deliberately no push OTA (`platform: esphome`): nothing on the network can
+# flash it. Recovery is USB.
+http_request:
+  verify_ssl: true
+
+ota:
+  - platform: http_request
+    id: ota_http_request
+
+update:
+  - platform: http_request
+    id: update_http_request
+    name: Firmware
+    source: https://minituff.github.io/atom-btproxy/manifest.json
+    update_interval: 6h
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+
+bluetooth_proxy:
+  active: true
+
+button:
+  - platform: safe_mode
+    id: button_safe_mode
+    name: Safe Mode Boot
+  - platform: factory_reset
+    id: factory_reset_btn
+    name: Factory reset
+
+# Built-in SK6812 RGB LED.
+# Steady: red = no Wi-Fi, blue = Wi-Fi but no Home Assistant, green = ready.
+# Blinks (from HA): one cyan = weigh-in received, three green = saved in Ladle,
+# six red = something failed.
+light:
+  - platform: esp32_rmt_led_strip
+    id: status_light
+    name: Status LED
+    pin: GPIO27
+    num_leds: 1
+    chipset: SK6812
+    channel_colors: GRB
+    restore_mode: ALWAYS_OFF
+
+script:
+  - id: show_status
+    mode: restart
+    then:
+      - delay: 200ms
+      - if:
+          condition:
+            api.connected:
+          then:
+            - light.turn_on: {id: status_light, red: 0%, green: 100%, blue: 0%, brightness: 30%, transition_length: 0s}
+          else:
+            - if:
+                condition:
+                  wifi.connected:
+                then:
+                  - light.turn_on: {id: status_light, red: 0%, green: 0%, blue: 100%, brightness: 30%, transition_length: 0s}
+                else:
+                  - light.turn_on: {id: status_light, red: 100%, green: 0%, blue: 0%, brightness: 30%, transition_length: 0s}
+
+  - id: blink
+    mode: restart
+    parameters:
+      r: float
+      g: float
+      b: float
+      times: int
+    then:
+      - repeat:
+          count: !lambda "return times;"
+          then:
+            - light.turn_on: {id: status_light, red: !lambda "return r;", green: !lambda "return g;", blue: !lambda "return b;", brightness: 100%, transition_length: 0s}
+            - delay: 250ms
+            - light.turn_off: {id: status_light, transition_length: 0s}
+            - delay: 250ms
+      - delay: 500ms
+      - script.execute: show_status

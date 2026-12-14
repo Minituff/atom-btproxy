@@ -1,0 +1,119 @@
+name: Build and publish firmware
+
+# Builds atom-btproxy.yaml with the newest stable ESPHome (once it has been
+# out for 3 days) and publishes it to GitHub Pages. The device checks
+# manifest.json every 6 h and Home Assistant installs the update overnight.
+# Nothing is rebuilt unless the ESPHome version or the config changed.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 10 * * *" # daily, 02:17 PT
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild even if nothing changed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  MANIFEST_URL: https://minituff.github.io/atom-btproxy/manifest.json
+  MIN_AGE_DAYS: "3"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      esphome: ${{ steps.v.outputs.esphome }}
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: v
+        env:
+          FORCE: ${{ inputs.force || 'false' }}
+        run: |
+          set -euo pipefail
+          esphome=$(curl -fsSL https://pypi.org/pypi/esphome/json | python3 -c '
+          import json, sys, datetime as dt, os
+          d = json.load(sys.stdin)
+          min_age = dt.timedelta(days=int(os.environ["MIN_AGE_DAYS"]))
+          now = dt.datetime.now(dt.timezone.utc)
+          def stable(v):
+              return all(p.isdigit() for p in v.split("."))
+          def key(v):
+              return tuple(int(p) for p in v.split("."))
+          ok = []
+          for v, files in d["releases"].items():
+              if not stable(v) or not files:
+                  continue
+              t = dt.datetime.fromisoformat(files[0]["upload_time_iso_8601"].replace("Z", "+00:00"))
+              if now - t >= min_age:
+                  ok.append(v)
+          print(max(ok, key=key))
+          ')
+          cfg=$(sha256sum atom-btproxy.yaml | cut -c1-8)
+          version="${esphome}-${cfg}"
+          current=$(curl -fsSL "$MANIFEST_URL" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' 2>/dev/null || echo none)
+          build=false
+          if [ "$version" != "$current" ] || [ "$FORCE" = "true" ]; then build=true; fi
+          echo "ESPHome $esphome, config $cfg, published $current, build=$build"
+          {
+            echo "esphome=$esphome"
+            echo "version=$version"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: build
+        uses: esphome/build-action@1ea591a88df2ba3f54cdb205620eefea29400d2e # v8.2.0
+        with:
+          yaml-file: atom-btproxy.yaml
+          version: ${{ needs.check.outputs.esphome }}
+          complete-manifest: true
+          release-summary: ESPHome ${{ needs.check.outputs.esphome }}, config ${{ github.sha }}
+          release-url: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+          substitutions: |
+            project_version=${{ needs.check.outputs.version }}
+      - name: Assemble site
+        env:
+          OUT: ${{ steps.build.outputs.name }}
+        run: |
+          set -euo pipefail
+          mkdir site
+          cp "$OUT"/manifest.json "$OUT"/*.bin site/
+          python3 -c 'import json; m=json.load(open("site/manifest.json")); print(json.dumps(m, indent=2))'
+          (cd site && sha256sum *.bin)
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
