@@ -80,15 +80,18 @@ update:
 esp32_ble_tracker:
   scan_parameters:
     active: true
-  # "I'm reading you": three white flashes as soon as a Xiaomi S400 scale
-  # advertises (it wakes when someone steps on). Matched on the MiBeacon
-  # product id, not a MAC, so no device address is in this public config; the
-  # reading itself stays encrypted and is decoded in Home Assistant.
+  # "I'm reading you": three white flashes when a Xiaomi S400 scale sends a
+  # measurement. Matched on the MiBeacon product id, not a MAC, so no device
+  # address is in this public config; the reading itself stays encrypted and is
+  # decoded in Home Assistant. The scale also sends short beacons with no data
+  # (frame control bit 0x40 "object included" clear) every few seconds while
+  # idle; those are ignored, or the light would flash all day.
   on_ble_service_data_advertise:
     - service_uuid: FE95
       then:
         - lambda: |-
-            if (x.size() < 4) return;
+            if (x.size() < 5) return;
+            if ((x[0] & 0x40) == 0) return;
             uint16_t pid = x[2] | (x[3] << 8);
             if (pid == 0x30d9 || pid == 0x3bd5 || pid == 0x48cf) {
               id(scale_seen).execute();
