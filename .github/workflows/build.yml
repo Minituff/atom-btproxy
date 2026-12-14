@@ -1,15 +1,19 @@
 name: Build and publish firmware
 
-# Builds atom-btproxy.yaml with the newest stable ESPHome (once it has been
-# out for 3 days) and publishes it to GitHub Pages. The device checks
-# manifest.json every 6 h and Home Assistant installs the update overnight.
-# Nothing is rebuilt unless the ESPHome version or the config changed.
+# Builds atom-btproxy.yaml with the pinned ESPHome version below and publishes
+# it to GitHub Pages. The device checks manifest.json every 6 h (and a minute
+# after Wi-Fi connects); Home Assistant installs the update overnight.
+#
+# Pull requests (e.g. Renovate's ESPHome bumps) get a test build only, never a
+# deploy. Only main is deployed, and only when the ESPHome version or the
+# config changed.
 
 on:
   push:
     branches: [main]
+  pull_request:
   schedule:
-    - cron: "17 10 * * *" # daily, 02:17 PT
+    - cron: "17 10 * * *" # daily, 02:17 PT: re-publishes if Pages lost it
   workflow_dispatch:
     inputs:
       force:
@@ -21,18 +25,18 @@ permissions:
   contents: read
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # renovate: datasource=pypi depName=esphome
+  ESPHOME_VERSION: "2026.11.3"
   MANIFEST_URL: https://minituff.github.io/atom-btproxy/manifest.json
-  MIN_AGE_DAYS: "3"
 
 jobs:
   check:
     runs-on: ubuntu-latest
     outputs:
-      esphome: ${{ steps.v.outputs.esphome }}
       version: ${{ steps.v.outputs.version }}
       build: ${{ steps.v.outputs.build }}
     steps:
@@ -42,34 +46,16 @@ jobs:
       - id: v
         env:
           FORCE: ${{ inputs.force || 'false' }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          esphome=$(curl -fsSL https://pypi.org/pypi/esphome/json | python3 -c '
-          import json, sys, datetime as dt, os
-          d = json.load(sys.stdin)
-          min_age = dt.timedelta(days=int(os.environ["MIN_AGE_DAYS"]))
-          now = dt.datetime.now(dt.timezone.utc)
-          def stable(v):
-              return all(p.isdigit() for p in v.split("."))
-          def key(v):
-              return tuple(int(p) for p in v.split("."))
-          ok = []
-          for v, files in d["releases"].items():
-              if not stable(v) or not files:
-                  continue
-              t = dt.datetime.fromisoformat(files[0]["upload_time_iso_8601"].replace("Z", "+00:00"))
-              if now - t >= min_age:
-                  ok.append(v)
-          print(max(ok, key=key))
-          ')
           cfg=$(sha256sum atom-btproxy.yaml | cut -c1-8)
-          version="${esphome}-${cfg}"
+          version="${ESPHOME_VERSION}-${cfg}"
           current=$(curl -fsSL "$MANIFEST_URL" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' 2>/dev/null || echo none)
           build=false
-          if [ "$version" != "$current" ] || [ "$FORCE" = "true" ]; then build=true; fi
-          echo "ESPHome $esphome, config $cfg, published $current, build=$build"
+          if [ "$EVENT" = "pull_request" ] || [ "$version" != "$current" ] || [ "$FORCE" = "true" ]; then build=true; fi
+          echo "ESPHome $ESPHOME_VERSION, config $cfg, published $current, event $EVENT, build=$build"
           {
-            echo "esphome=$esphome"
             echo "version=$version"
             echo "build=$build"
           } >> "$GITHUB_OUTPUT"
@@ -86,9 +72,9 @@ jobs:
         uses: esphome/build-action@1ea591a88df2ba3f54cdb205620eefea29400d2e # v8.2.0
         with:
           yaml-file: atom-btproxy.yaml
-          version: ${{ needs.check.outputs.esphome }}
+          version: ${{ env.ESPHOME_VERSION }}
           complete-manifest: true
-          release-summary: ESPHome ${{ needs.check.outputs.esphome }}, config ${{ github.sha }}
+          release-summary: ESPHome ${{ env.ESPHOME_VERSION }}, config ${{ github.sha }}
           release-url: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
           substitutions: |
             project_version=${{ needs.check.outputs.version }}
@@ -101,12 +87,14 @@ jobs:
           cp "$OUT"/manifest.json "$OUT"/*.bin site/
           python3 -c 'import json; m=json.load(open("site/manifest.json")); print(json.dumps(m, indent=2))'
           (cd site && sha256sum *.bin)
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       pages: write

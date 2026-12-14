@@ -1,0 +1,32 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "platformAutomerge": false,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/build\\.yml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+ESPHOME_VERSION: \"(?<currentValue>[^\"]+)\""
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "ESPHome itself: auto-merge once 3 days old and the PR test build passes",
+      "matchDatasources": ["pypi"],
+      "matchDepNames": ["esphome"],
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "Trusted build actions: auto-merge pin updates after the PR test build passes",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["actions/**", "esphome/**"],
+      "automerge": true,
+      "automergeType": "pr"
+    }
+  ]
+}

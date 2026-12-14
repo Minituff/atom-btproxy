@@ -6,9 +6,14 @@ bathroom scale. It's ESPHome's official Bluetooth proxy config plus:
 - **Status LED.** Steady red means no Wi-Fi, blue means Wi-Fi but no Home
   Assistant, dim green means ready. Home Assistant can blink it: one cyan
   blink for a weigh-in received, three green for saved, six red for failed.
-- **Self-updates.** GitHub Actions builds the config with the newest stable
-  ESPHome (after it has been out 3 days) and publishes it to GitHub Pages. The
-  device checks `manifest.json` every 6 hours; Home Assistant installs it.
+- **Self-updates.** The ESPHome version is pinned in
+  `.github/workflows/build.yml`. Renovate opens a PR for each new ESPHome
+  release once it's 3 days old; the PR gets a test build, and Renovate merges
+  it only if that passes (the same for the trusted `actions/*` and
+  `esphome/*` build actions; anything else waits for a human). Merging to
+  `main` builds and publishes to GitHub Pages. The device checks
+  `manifest.json` every 6 hours and a minute after Wi-Fi connects; Home
+  Assistant installs it.
 - **Nothing on the network can flash it:** no push OTA, no web server, no
   fallback hotspot. Wi-Fi changes and recovery are over USB
   (web.esphome.io → Configure Wi-Fi).

@@ -30,6 +30,7 @@ esp32:
 wifi:
   on_connect:
     - script.execute: show_status
+    - script.execute: check_update
   on_disconnect:
     - script.execute: show_status
 
@@ -103,6 +104,14 @@ light:
     restore_mode: ALWAYS_OFF
 
 script:
+  # Check for a new firmware shortly after Wi-Fi connects, so a reboot
+  # doesn't mean waiting a full update_interval.
+  - id: check_update
+    mode: single
+    then:
+      - delay: 60s
+      - component.update: update_http_request
+
   - id: show_status
     mode: restart
     then:
