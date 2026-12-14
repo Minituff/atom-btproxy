@@ -24,14 +24,16 @@ esp32:
   framework:
     type: esp-idf
 
+# No fallback hotspot or captive portal: the captive portal brings ESPHome's
+# web server with a firmware-upload page. If Wi-Fi details ever need
+# changing, use USB (web.esphome.io → Configure Wi-Fi, via improv_serial).
 wifi:
-  ap:
   on_connect:
     - script.execute: show_status
   on_disconnect:
     - script.execute: show_status
 
-captive_portal:
+improv_serial:
 
 api:
   on_client_connected:
@@ -55,8 +57,8 @@ logger:
 safe_mode:
 
 # Updates are pulled over HTTPS from this repo's Pages site. There is
-# deliberately no push OTA (`platform: esphome`): nothing on the network can
-# flash it. Recovery is USB.
+# deliberately no push OTA (`platform: esphome`) and no web server, so nothing
+# on the network can flash it. Recovery is USB.
 http_request:
   verify_ssl: true
 

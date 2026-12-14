@@ -9,7 +9,9 @@ bathroom scale. It's ESPHome's official Bluetooth proxy config plus:
 - **Self-updates.** GitHub Actions builds the config with the newest stable
   ESPHome (after it has been out 3 days) and publishes it to GitHub Pages. The
   device checks `manifest.json` every 6 hours; Home Assistant installs it.
-- **No push OTA.** Nothing on the network can flash it. Recovery is over USB.
+- **Nothing on the network can flash it:** no push OTA, no web server, no
+  fallback hotspot. Wi-Fi changes and recovery are over USB
+  (web.esphome.io → Configure Wi-Fi).
 
 ## First flash (USB)
 Download `*.factory.bin` from the Pages site (the path is in `manifest.json`)
