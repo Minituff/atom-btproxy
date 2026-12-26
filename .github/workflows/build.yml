@@ -30,7 +30,7 @@ concurrency:
 
 env:
   # renovate: datasource=pypi depName=esphome
-  ESPHOME_VERSION: "2026.11.3"
+  ESPHOME_VERSION: "2026.12.2"
   MANIFEST_URL: https://minituff.github.io/atom-btproxy/manifest.json
 
 jobs:
